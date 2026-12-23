@@ -148,6 +148,11 @@ const weekStart=off=>{const t=today();return addDays(t,-((t.getDay()-cfg().start
 function rng(seed){let h=2166136261;for(const c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);return()=>{h=(h+0x6D2B79F5)|0;let t=Math.imul(h^h>>>15,1|h);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/4294967296}}
 function pick(list,score,rand){let best=null,bs=-1e9;for(const r of list){const v=score(r)+rand()*3+(get('fav:'+r.id)===1?1.5:0);if(v>bs){bs=v;best=r}}return best}
 const HEAVY=['fry','air','press','plate','sand','vita'];
+// 健康面：こってりした主菜と加工肉は週1回まで、野菜と緑黄色野菜を優先する
+const RICH=['m01','m08','m12','m16'], PROCESSED=['ウインナー','ベーコン'];
+const GREEN=['にんじん','ほうれん草','小松菜','ブロッコリー','かぼちゃ','ピーマン','トマト','チンゲン菜','にら','豆苗'];
+const vegs=r=>r?r.ing.map(a=>a[0]).filter(n=>ING[n]?.[0]==='野菜・果物'&&!['にんにく','しょうが','レモン'].includes(n)):[];
+const processed=r=>!!r&&r.ing.some(a=>PROCESSED.includes(a[0]));
 function makeDay(date,days,i,prev,rand,type,cur){
  const used=new Set(days.flatMap((d,j)=>j===i||!d?[]:[d.m,d.s,d.p]));
  const we=date.getDay()%6===0, d=Object.assign({},cur);
@@ -162,12 +167,15 @@ function makeDay(date,days,i,prev,rand,type,cur){
   const fish=mains.filter(r=>r.pro==='魚').length;
   let l=pool('m').filter(r=>!used.has(r.id)&&(we||!r.w));
   if(!l.length)l=pool('m');
-  d.m=pick(l,r=>(prev.has(r.id)?-6:0)+(near.includes(r.pro)?-4:0)-mains.filter(x=>x.pro===r.pro).length*2
-   +(r.pro==='魚'&&fish<2?3:0)+(we?(r.w?2:0):(r.min<=20?1.5:0))+(r.pro==='ツナ'?-3:0)+use(r),rand)?.id||null;
+  d.m=pick(l,r=>(prev.has(r.id)?-6:0)+(near.includes(r.pro)?-4:0)-mains.filter(x=>x.pro===r.pro).length*(['鶏','豚'].includes(r.pro)?1:3)
+   +(r.pro==='魚'?(fish?-8:3):0)+(RICH.includes(r.id)&&mains.some(x=>RICH.includes(x.id))?-12:0)
+   +Math.min(3,vegs(r).length)*1.2+(we?(r.w?2:0):(r.min<=20?1.5:0))+(r.pro==='ツナ'?-3:0)+use(r),rand)?.id||null;
  }
  const m=byId(d.m);
  const sub=t=>{const other=byId(t==='s'?d.p:d.s);let l=pool(t).filter(r=>!used.has(r.id));if(!l.length)l=pool(t);
-  return pick(l,r=>(HEAVY.includes(r.tool)&&(r.tool===m?.tool||r.tool===other?.tool)?-8:0)+(prev.has(r.id)?-2:0)
+  const got=[...vegs(m),...vegs(other)], hasProc=days.flatMap((x,j)=>x&&j!==i?[x.s,x.p].map(byId):[]).some(processed)||processed(m)||processed(other);
+  return pick(l,r=>Math.min(3,vegs(r).length)*1.5+(!got.some(n=>GREEN.includes(n))&&vegs(r).some(n=>GREEN.includes(n))?4:0)
+   -(processed(r)&&hasProc?12:0)+(HEAVY.includes(r.tool)&&(r.tool===m?.tool||r.tool===other?.tool)?-8:0)+(prev.has(r.id)?-2:0)
    +Math.min(2,r.ing.filter(a=>veg.has(a[0])).length)*.8-r.ing.filter(a=>m?.ing.some(b=>b[0]===a[0])).length-(we?0:r.min/12)+use(r),rand)?.id||null};
  if(!type){d.p=null;d.s=sub('s');d.p=m?.id==='m36'?null:sub('p')}
  else if(type!=='m')d[type]=sub(type);
@@ -179,9 +187,9 @@ function makeWeek(off,salt){
  const rand=rng(ymd(st)+(salt||'')), old=get('w:'+ymd(st)), days=Array(7).fill(null);
  if(old)old.days.forEach((d,i)=>{if(d.lock||d.off||(salt&&off===0&&addDays(st,i)<today()))days[i]=d});
  for(let i=0;i<7;i++)if(!days[i])days[i]=makeDay(addDays(st,i),days,i,prev,rand);
- set('w:'+ymd(st),{days});
+ set('w:'+ymd(st),{days,v:2});
 }
-function week(off){const k='w:'+ymd(weekStart(off));if(!get(k))makeWeek(off);return get(k)}
+function week(off){const k='w:'+ymd(weekStart(off));const w=get(k);if(!w)makeWeek(off);else if(w.v!==2)makeWeek(off,'v2');return get(k)}
 function saveDay(off,i,d){const w=week(off);w.days[i]=d;set('w:'+ymd(weekStart(off)),w);render()}
 
 /* ---------- 冷蔵庫の中身（写真・動画） ---------- */
@@ -258,6 +266,7 @@ function vToday(){
   const total=Math.max(...rs.map(r=>r.min),0)+Math.max(rs.length-1,0)*5;
   const order=[...rs].sort((a,b)=>b.min-a.min);
   h=`<div class="card">${rs.map(r=>dishRow(r)).join('')}</div>
+  <div class="card"><h2>今日の野菜</h2><p>${esc([...new Set(rs.flatMap(vegs))].join('、')||'なし')}</p></div>
   <div class="card"><h2>できあがりの目安</h2><div class="big">約${total}分</div><h2 style="margin-top:8px">作り始める順</h2><ol>${order.map(r=>`<li>${esc(r.name)}</li>`).join('')}</ol></div>`;
  }
  const nm=next&&!next.off&&byId(next.m);

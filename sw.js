@@ -1,6 +1,6 @@
 // うちの献立：画面ファイルを端末に保存して、電波が弱くても起動できるようにする
 // 画面は「まずネット、だめなら保存分」。データ（Apps Script）には関与しない
-const CACHE = 'kondate-v1';
+const CACHE = 'kondate-v2';
 const ASSETS = ['./', './index.html', './recipes.js', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
